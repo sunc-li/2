@@ -1,0 +1,119 @@
+name: Build Guanxi Assistant APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Create Android project
+        shell: bash
+        run: |
+          mkdir -p app/src/main/java/com/guanxi/assistant app/src/main
+          cat > settings.gradle <<'GRADLE'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = 'GuanxiAssistant'
+          include ':app'
+          GRADLE
+          cat > build.gradle <<'GRADLE'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+              id 'org.jetbrains.kotlin.android' version '2.0.21' apply false
+          }
+          GRADLE
+          cat > app/build.gradle <<'GRADLE'
+          plugins {
+              id 'com.android.application'
+              id 'org.jetbrains.kotlin.android'
+          }
+          android {
+              namespace 'com.guanxi.assistant'
+              compileSdk 35
+              defaultConfig {
+                  applicationId 'com.guanxi.assistant'
+                  minSdk 23
+                  targetSdk 35
+                  versionCode 1
+                  versionName '0.1.0'
+              }
+          }
+          GRADLE
+          cat > app/src/main/AndroidManifest.xml <<'XML'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="关系助手" android:usesCleartextTraffic="false">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          XML
+          cat > app/src/main/java/com/guanxi/assistant/MainActivity.kt <<'KOTLIN'
+          package com.guanxi.assistant
+
+          import android.app.Activity
+          import android.os.Bundle
+          import android.webkit.WebChromeClient
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+
+          class MainActivity : Activity() {
+              @Suppress("SetJavaScriptEnabled")
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val web = WebView(this)
+                  web.settings.javaScriptEnabled = true
+                  web.settings.domStorageEnabled = true
+                  web.webViewClient = WebViewClient()
+                  web.webChromeClient = WebChromeClient()
+                  setContentView(web)
+                  web.loadDataWithBaseURL(null, page, "text/html", "UTF-8", null)
+              }
+
+              private val page = """
+          <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>关系助手</title>
+          <style>
+          *{box-sizing:border-box}body{margin:0;background:#f4f6fb;color:#202536;font-family:system-ui,-apple-system,"PingFang SC",sans-serif}header{background:#5865d8;color:white;padding:26px 20px 24px;border-radius:0 0 24px 24px}h1{margin:0 0 8px;font-size:26px}header p{margin:0;opacity:.9}.wrap{padding:16px}.card{background:white;border-radius:16px;padding:16px;margin:12px 0;box-shadow:0 3px 14px #18234a0d}label{display:block;font-size:14px;font-weight:600;margin:10px 0 6px}input,textarea,select{width:100%;border:1px solid #d9deea;border-radius:10px;padding:12px;font:inherit;background:white}textarea{min-height:110px;resize:vertical}button{border:0;border-radius:10px;background:#5865d8;color:white;padding:12px 16px;font:inherit;font-weight:650;margin:8px 6px 0 0}button.secondary{background:#eef0ff;color:#4653c6}.muted{color:#697187;font-size:13px}.person{padding:12px;border:1px solid #e7eaf2;border-radius:12px;margin-top:8px}.result{white-space:pre-wrap;line-height:1.65;background:#f6f7ff;padding:12px;border-radius:10px;margin-top:10px}
+          </style></head><body><header><h1>关系助手</h1><p>记录互动 · 观察变化 · 认真沟通</p></header><main class="wrap">
+          <section class="card"><h2>关系对象</h2><label>称呼</label><input id="name" placeholder="例如：小林"><label>关系阶段</label><select id="stage"><option>刚认识</option><option>正在了解</option><option>暧昧中</option><option>恋爱中</option><option>朋友</option><option>其他</option></select><label>备注</label><textarea id="note" placeholder="记录对方的兴趣、相处情况、重要信息"></textarea><button onclick="savePerson()">保存对象</button><div id="people"></div></section>
+          <section class="card"><h2>聊天互动分析</h2><p class="muted">粘贴双方聊天内容。当前版本提供基础文字提示，不会自动读取微信或其他应用。</p><textarea id="chat" placeholder="我：……\n对方：……"></textarea><button onclick="analyze()">分析互动</button><div id="result" class="result" style="display:none"></div></section>
+          <section class="card"><h2>使用说明</h2><p class="muted">这是关系助手的可安装初始原型。资料保存在本机应用数据中。当前不包含云端 AI、跨应用悬浮窗或自动读取聊天权限。</p></section>
+          </main><script>
+          const key='guanxi_people_v1';function load(){let a=JSON.parse(localStorage.getItem(key)||'[]');document.getElementById('people').innerHTML=a.map((p,i)=>`<div class="person"><b>${esc(p.name)}</b> · ${esc(p.stage)}<div class="muted">${esc(p.note)}</div><button class="secondary" onclick="del(${i})">删除</button></div>`).join('')||'<p class="muted">还没有保存对象。</p>'}function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}function savePerson(){let name=document.getElementById('name').value.trim();if(!name){alert('请先填写称呼');return}let a=JSON.parse(localStorage.getItem(key)||'[]');a.push({name,stage:document.getElementById('stage').value,note:document.getElementById('note').value});localStorage.setItem(key,JSON.stringify(a));document.getElementById('name').value='';document.getElementById('note').value='';load()}function del(i){let a=JSON.parse(localStorage.getItem(key)||'[]');a.splice(i,1);localStorage.setItem(key,JSON.stringify(a));load()}function analyze(){let t=document.getElementById('chat').value.trim();let r=document.getElementById('result');if(!t){alert('请先粘贴聊天内容');return}let lines=t.split(/\n+/).filter(Boolean),q=(t.match(/\?|？/g)||[]).length,positive=(t.match(/哈哈|开心|喜欢|想你|谢谢|好呀|可以|期待|😊|❤️/g)||[]).length,negative=(t.match(/随便|嗯嗯|哦|忙|再说|不想|算了/g)||[]).length;r.style.display='block';r.textContent='基础观察（仅供参考）\n\n聊天行数：'+lines.length+'\n问句数量：'+q+'\n积极表达线索：'+positive+'\n简短或保留表达线索：'+negative+'\n\n建议：结合完整上下文、双方平时的表达习惯和关系阶段判断。单条回复、标点或回复速度都不能单独证明对方是否喜欢你。当前为本地规则提示，不是 AI 心理判断。'}load();
+          </script></body></html>
+          """.trimIndent()
+          }
+          KOTLIN
+
+      - name: Build debug APK
+        run: gradle --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: guanxi-assistant-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
